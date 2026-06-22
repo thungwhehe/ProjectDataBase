@@ -42,7 +42,6 @@ public class DatabaseManager {
         return list;
     }
 
-    // Sửa lỗi cú pháp nặng ở đây
     public static boolean insertToaNha(ToaNha t) {
         String sql = "INSERT INTO toa_nha (ma_toa, ten_toa, so_tang, loai_toa) VALUES (?, ?, ?, ?)";
 
@@ -489,6 +488,21 @@ public class DatabaseManager {
         }
     }
 
+    public static boolean isPhongCoNo(String maPhong) {
+        // Kiểm tra xem phòng này có hóa đơn nào trạng thái 'Chưa thanh toán' không
+        String sql = "SELECT COUNT(*) FROM hoa_don WHERE ma_phong = ? AND trang_thai_thanh_toan = 'Chưa thanh toán'";
+        try (Connection conn = getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+            pstmt.setString(1, maPhong);
+            ResultSet rs = pstmt.executeQuery();
+            if (rs.next()) {
+                return rs.getInt(1) > 0; // Nếu số lượng > 0 nghĩa là đang nợ
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return false;
+    }
     // ===================== HOA DON =====================
 
     public static List<HoaDon> getAllHoaDon() {
@@ -751,9 +765,16 @@ public class DatabaseManager {
         try (Connection conn = getConnection()) {
             conn.setAutoCommit(false);
             try {
-                // 1. Lấy hợp đồng hiện tại
+                // 1. Lấy hợp đồng hiện tại để biết đang ở phòng nào
                 HopDong hopDongCu = getHopDongDangOByMSSV(mssv);
-                if (hopDongCu == null) {
+                if (hopDongCu == null) return false;
+
+                // Lấy mã phòng từ mã giường cũ (Cắt chuỗi B10-101-G1 lấy B10-101)
+                String maPhongCu = hopDongCu.getMaGiuong().substring(0, hopDongCu.getMaGiuong().lastIndexOf("-"));
+
+                // 2. KIỂM TRA NỢ: Nếu phòng cũ còn nợ, không cho chuyển
+                if (isPhongCoNo(maPhongCu)) {
+                    System.out.println("Lỗi: Phòng " + maPhongCu + " vẫn còn hóa đơn chưa thanh toán!");
                     return false;
                 }
 
